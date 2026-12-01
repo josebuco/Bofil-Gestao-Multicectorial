@@ -23,6 +23,7 @@ export type Database = {
           metadata: Json | null
           sector: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           amount?: number | null
@@ -49,6 +50,7 @@ export type Database = {
           id: string
           sector: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -76,6 +78,7 @@ export type Database = {
           status: string
           token_hash: string | null
         }
+        ComputedFields: never
         Insert: {
           approved_at?: string | null
           code?: string | null
@@ -104,6 +107,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -136,6 +140,7 @@ export type Database = {
           supplier: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           asset_id?: string | null
@@ -193,6 +198,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           full_name?: string | null
@@ -222,6 +228,7 @@ export type Database = {
           plate: string | null
           sector: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -257,6 +264,7 @@ export type Database = {
           sector: string
           used_on: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           asset_id?: string | null
@@ -305,6 +313,7 @@ export type Database = {
           name: string
           price: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -327,6 +336,7 @@ export type Database = {
           table_id: string | null
           total: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -360,6 +370,7 @@ export type Database = {
           number: number
           status: string
         }
+        ComputedFields: never
         Insert: {
           capacity?: number
           created_at?: string
@@ -388,6 +399,7 @@ export type Database = {
           status: string
           student_count: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -418,6 +430,7 @@ export type Database = {
           student_count: number
           vehicle: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           driver_name: string
@@ -453,6 +466,7 @@ export type Database = {
           status: string
           students: number | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           asset_id?: string | null
@@ -507,6 +521,7 @@ export type Database = {
           to_sector: string
           transfer_date: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           asset_id?: string | null
@@ -570,6 +585,7 @@ export type Database = {
           slug: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -597,6 +613,7 @@ export type Database = {
           role_label: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -621,6 +638,7 @@ export type Database = {
           sector: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           sector: string
@@ -639,6 +657,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -660,6 +679,7 @@ export type Database = {
           status: string
           total: number
         }
+        ComputedFields: never
         Insert: {
           car_description: string
           created_at?: string
@@ -693,6 +713,7 @@ export type Database = {
           name: string
           price: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -716,6 +737,7 @@ export type Database = {
           stock: number
           unit: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -748,6 +770,7 @@ export type Database = {
           total: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           asset_id?: string | null
           client_name?: string | null
