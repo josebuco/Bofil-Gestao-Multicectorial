@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CalendarDays, FileText, Plus, Trash2, Truck, Wrench, Package, Fuel } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { addSectorEntry, deleteSectorEntry, listSectorEntries, paySectorEntry } from "@/lib/access.functions";
 import { createExpense, deleteExpense, getExpenses, markExpensePaid } from "@/lib/expenses.functions";
 import { openInvoice, uploadInvoice } from "@/lib/invoice";
@@ -175,6 +176,9 @@ export function FleetPage({ sector, title, subtitle, dot, embedded = false, afte
   }
 
   const [amount, setAmount] = useState("");
+  const [generalAmount, setGeneralAmount] = useState("");
+  const [generalDescription, setGeneralDescription] = useState("");
+  const [generalMethod, setGeneralMethod] = useState<"Numerário" | "Banco">("Numerário");
   const [expenseCategory, setExpenseCategory] = useState("");
   const [students, setStudents] = useState("");
   const [perStudent, setPerStudent] = useState("");
@@ -219,6 +223,44 @@ export function FleetPage({ sector, title, subtitle, dot, embedded = false, afte
       if (r === "sent") await Promise.all([qc.invalidateQueries({ queryKey: ["entries", sector] }), qc.invalidateQueries({ queryKey: ["finance"] })]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível guardar.");
+    }
+  }
+
+  async function onGeneralEntry(ev: React.FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    const value = Math.round(Number(generalAmount) * 100) / 100;
+    if (!value || value <= 0) {
+      toast.error("Indique um valor válido para a entrada geral.");
+      return;
+    }
+    const description = generalDescription.trim();
+    const payload = {
+      sector,
+      amount: value,
+      payment_method: generalMethod,
+      asset_id: null,
+      client_name: description || null,
+      ...(access.isAdmin && entryDate ? { entry_date: entryDate } : {}),
+    };
+    try {
+      const result = await sendOrQueue(
+        "sector_entry",
+        payload,
+        `Entrada geral ${title}${description ? ` · ${description}` : ""}: ${formatMoney(value)} Kz`,
+        () => addEntry({ data: payload }),
+      );
+      setGeneralAmount("");
+      setGeneralDescription("");
+      setEntryDate("");
+      setShowEntryDate(false);
+      toast[result === "queued" ? "info" : "success"](result === "queued" ? "Sem internet: entrada geral guardada neste aparelho." : "Entrada geral registada.");
+      if (result === "sent") await Promise.all([
+        qc.invalidateQueries({ queryKey: ["entries", sector] }),
+        qc.invalidateQueries({ queryKey: ["finance"] }),
+        qc.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível registar a entrada geral.");
     }
   }
 
@@ -357,6 +399,7 @@ export function FleetPage({ sector, title, subtitle, dot, embedded = false, afte
   }
 
   const curEntries = sectorEntryMode ? allEntries.filter((e) => !e.asset_id) : current ? allEntries.filter((e) => e.asset_id === current.id) : [];
+  const generalEntries = sector === "transporte" ? allEntries.filter((entry) => !entry.asset_id) : [];
   const curExp = current ? allExp.filter((e) => e.asset_id === current.id) : [];
   const curUsage = current ? allUsage.filter((u) => u.asset_id === current.id) : [];
   const delEntry = useServerFn(deleteSectorEntry);
@@ -622,6 +665,35 @@ export function FleetPage({ sector, title, subtitle, dot, embedded = false, afte
         )}
 
         {afterAssets}
+
+        {sector === "transporte" ? (
+          <>
+            <ExpandableCard title="Registar entrada geral" summary="Entrada do setor sem ligação a uma viatura" action={entryDateAction}>
+              <form onSubmit={onGeneralEntry} className="grid grid-cols-1 gap-2 border-b border-edge p-4 sm:grid-cols-2">
+                <input value={generalDescription} onChange={(event) => setGeneralDescription(event.target.value)} maxLength={200} placeholder="Descrição, cliente ou observação (opcional)" className={`${inputClass} sm:col-span-2`} />
+                <input value={generalAmount} onChange={(event) => setGeneralAmount(event.target.value)} type="number" step="any" min="0.01" required aria-label="Valor da entrada geral em Kz" placeholder="Valor (Kz)" className={`${inputClass} text-lg font-display`} />
+                <select value={generalMethod} onChange={(event) => setGeneralMethod(event.target.value as "Numerário" | "Banco")} aria-label="Forma de pagamento da entrada geral" className={inputClass}>
+                  <option value="Numerário">Numerário</option><option value="Banco">Banco (VB)</option>
+                </select>
+                <Button type="submit" className="sm:col-span-2">Registar entrada · {formatMoney(Number(generalAmount) || 0)} Kz</Button>
+              </form>
+            </ExpandableCard>
+            <ExpandableCard title="Histórico de entradas gerais" summary={`${generalEntries.length} registo${generalEntries.length === 1 ? "" : "s"} no período`}>
+              <ul className="max-h-72 divide-y divide-edge/60 overflow-auto">
+                {generalEntries.length === 0 ? <li className="p-4 text-sm text-muted-foreground">Sem entradas gerais neste período.</li> : null}
+                {generalEntries.map((entry) => (
+                  <li key={entry.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <span className="min-w-0 text-muted-foreground">
+                      <span className="block truncate text-foreground">{entry.client_name || "Entrada geral"}</span>
+                      <span className="text-[11px]">{new Date(entry.created_at).toLocaleString("pt-AO", { dateStyle: "short", timeStyle: "short" })} · {entry.payment_method}{entry.status === "Pendente" ? " · Pendente" : " · Pago"}{entry.pending ? " · No aparelho" : ""}</span>
+                    </span>
+                    <span className={`shrink-0 font-display ${entry.status === "Pendente" ? "text-muted-foreground" : "text-warning"}`}>{entry.status === "Pendente" ? "" : "+"}{formatMoney(entry.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </ExpandableCard>
+          </>
+        ) : null}
 
         {!embedded && sectorFin && (
           <>

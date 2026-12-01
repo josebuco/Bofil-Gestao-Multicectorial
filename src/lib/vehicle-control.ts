@@ -12,6 +12,11 @@ export function canPurchaseVehicleStock(isAdmin: boolean, hasSectorAccess: boole
   return isAdmin || hasSectorAccess;
 }
 
+export function shouldShowVehicleControlAsset(name: string) {
+  const normalized = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  return !["cartoes", "restaurante", "lavagem"].includes(normalized);
+}
+
 export function vehicleTotals(
   entries: Array<{ amount: number; cost?: number; status: string }>,
   expenses: Array<{ amount: number; status: string }>,

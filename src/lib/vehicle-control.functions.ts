@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { dayEndIso, dayStartIso, todayAngola } from "@/lib/tz";
 import { STOCK_CATEGORY, STOCK_SECTORS, type FleetSector } from "@/lib/rental.functions";
-import { canSeeVehicleFinancials } from "@/lib/vehicle-control";
+import { canSeeVehicleFinancials, shouldShowVehicleControlAsset } from "@/lib/vehicle-control";
 
 export const getVehicleControlData = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -28,15 +28,14 @@ export const getVehicleControlData = createServerFn({ method: "GET" })
       .in("sector", [...STOCK_SECTORS, "neutro"])
       .order("name");
     if (assetsError) throw new Error("Não foi possível carregar os veículos.");
-    const HIDDEN = new Set(["restaurante", "lavagem", "cartões", "cartoes"]);
-    const rows = (assets || []).filter((asset) => !HIDDEN.has(asset.name.trim().toLowerCase()));
+    const rows = (assets || []).filter((asset) => shouldShowVehicleControlAsset(asset.name));
     const ids = rows.map((asset) => asset.id);
     if (!ids.length) return { range: { from, to }, assets: [], entries: [], truckSales: [], expenses: [], stockItems: [], usages: [], contributions: [] };
 
     const [{ data: entries, error: entriesError }, { data: truckSales, error: salesError }, { data: expenses, error: expensesError }, { data: purchases, error: purchasesError }, { data: allUsages, error: usagesError }] = await Promise.all([
       supabaseAdmin.from("sector_entries").select("id, amount, cost, status, client_name, payment_method, created_at, asset_id, sector").in("asset_id", ids).gte("created_at", dayStartIso(from)).lte("created_at", dayEndIso(to)).order("created_at", { ascending: false }).limit(2000),
       supabaseAdmin.from("water_sales").select("id, asset_id, description, quantity, unit_price, total, client_name, status, payment_method, created_at").in("asset_id", ids).gte("created_at", dayStartIso(from)).lte("created_at", dayEndIso(to)).order("created_at", { ascending: false }).limit(2000),
-      supabaseAdmin.from("expenses").select("id, sector, category, description, amount, expense_date, status, payment_method, asset_id, supplier").in("asset_id", ids).gte("expense_date", from).lte("expense_date", to).order("expense_date", { ascending: false }).limit(2000),
+      supabaseAdmin.from("expenses").select("id, sector, category, description, amount, expense_date, status, payment_method, asset_id, supplier, invoice_path").in("asset_id", ids).gte("expense_date", from).lte("expense_date", to).order("expense_date", { ascending: false }).limit(2000),
       supabaseAdmin.from("expenses").select("id, description, amount, quantity, expense_date, supplier, sector, stock_unit, status, asset_id").in("sector", [...STOCK_SECTORS]).eq("category", STOCK_CATEGORY).eq("status", "Pago").order("expense_date", { ascending: false }).limit(1000),
       supabaseAdmin.from("rental_stock_usage").select("id, purchase_id, asset_id, quantity, amount, note, used_on, sector").order("created_at", { ascending: false }).limit(5000),
     ]);

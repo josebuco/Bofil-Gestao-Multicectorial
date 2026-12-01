@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canPurchaseVehicleStock, canSeeVehicleFinancials, vehicleRangeForAccess, vehicleTotals } from "./vehicle-control";
+import { canPurchaseVehicleStock, canSeeVehicleFinancials, shouldShowVehicleControlAsset, vehicleRangeForAccess, vehicleTotals } from "./vehicle-control";
 
 describe("vehicle control access and daily totals", () => {
   it("limits technicians to today even if they request a historical period", () => {
@@ -22,6 +22,14 @@ describe("vehicle control access and daily totals", () => {
     expect(canPurchaseVehicleStock(false, false)).toBe(false);
     expect(canPurchaseVehicleStock(false, true)).toBe(true);
     expect(canPurchaseVehicleStock(true, false)).toBe(true);
+  });
+
+  it("hides only Cartões, Restaurante and Lavagem while keeping equipment and other vehicles", () => {
+    expect(shouldShowVehicleControlAsset("Cartões")).toBe(false);
+    expect(shouldShowVehicleControlAsset("Restaurante")).toBe(false);
+    expect(shouldShowVehicleControlAsset("Lavagem")).toBe(false);
+    expect(shouldShowVehicleControlAsset("GERADOR")).toBe(true);
+    expect(shouldShowVehicleControlAsset("Pajeiro")).toBe(true);
   });
 
   it("counts only paid entries and expenses in the vehicle balance", () => {

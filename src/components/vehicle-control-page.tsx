@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronDown, Package, Truck, X } from "lucide-react";
+import { ChevronDown, FileText, Package, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ExpandableCard, PageHeader, PeriodPicker, formatMoney, inputClass, usePeriod } from "@/components/panel";
+import { openInvoice, uploadInvoice } from "@/lib/invoice";
 import { useAccess } from "@/lib/use-access";
 import { FUEL_PRICE_PER_LITER, stockPurchaseAmount } from "@/lib/stock";
 import { STOCK_CATEGORY, createStockUsage } from "@/lib/rental.functions";
@@ -200,6 +201,9 @@ export function VehicleControlPage() {
 
   const selectedAsset = visibleAssets.find((asset) => asset.id === selectedVehicleId) || null;
   const selectedView = selectedAsset ? getVehicleView(selectedAsset) : null;
+  const canRegisterSelectedExpense = Boolean(selectedAsset && selectedAsset.sector !== "neutro" && (
+    access.isAdmin || (access.sectors.includes("custos") && access.sectors.includes(selectedAsset.sector))
+  ));
 
   async function refreshData() {
     await Promise.all([
@@ -278,6 +282,8 @@ export function VehicleControlPage() {
             today={today}
             makeExpense={makeExpense}
             addUsage={addUsage}
+            canRegisterExpenses={canRegisterSelectedExpense}
+            isAdmin={access.isAdmin}
             refresh={refreshData}
             onClose={() => setSelectedVehicleId(null)}
           />
@@ -288,7 +294,7 @@ export function VehicleControlPage() {
 }
 
 type StockView = { id: string; description: string; sector: string; asset_id?: string | null; general?: boolean; fuel: boolean; purchase_date: string; quantity: number; amount: number; unit_price: number; left_quantity: number; left_amount: number; pending?: boolean };
-type RecordView = { id: string; amount: number; status?: string; created_at?: string; expense_date?: string; description?: string | null; category?: string; cost?: number; payment_method?: string; quantity?: number; total?: number; purchase_id?: string; used_on?: string; local?: boolean; pending?: boolean };
+type RecordView = { id: string; amount: number; status?: string; created_at?: string; expense_date?: string; description?: string | null; category?: string; cost?: number; payment_method?: string; quantity?: number; total?: number; purchase_id?: string; used_on?: string; invoice_path?: string | null; local?: boolean; pending?: boolean };
 
 function VehicleCard({ asset, selected, financials, totals, consumedLiters, consumedFuelCost, onSelect }: {
   asset: VehicleControlAsset;
@@ -335,7 +341,7 @@ function VehicleCard({ asset, selected, financials, totals, consumedLiters, cons
   );
 }
 
-function VehicleOperations({ asset, assets, financials, entries, sales, expenses, uses, totals, stockItems, today, makeExpense, addUsage, refresh, onClose }: {
+function VehicleOperations({ asset, assets, financials, entries, sales, expenses, uses, totals, stockItems, today, makeExpense, addUsage, canRegisterExpenses, isAdmin, refresh, onClose }: {
   asset: VehicleControlAsset;
   financials: boolean;
   entries: RecordView[];
@@ -348,6 +354,8 @@ function VehicleOperations({ asset, assets, financials, entries, sales, expenses
   today: string;
   makeExpense: ReturnType<typeof useServerFn<typeof createExpense>>;
   addUsage: ReturnType<typeof useServerFn<typeof createStockUsage>>;
+  canRegisterExpenses: boolean;
+  isAdmin: boolean;
   refresh: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -369,7 +377,7 @@ function VehicleOperations({ asset, assets, financials, entries, sales, expenses
   const sourceEntries = [...entries, ...sales];
   const history = [
       ...(financials ? sourceEntries.map((row) => ({ id: row.id, date: row.created_at || "", description: "Entrada", amount: row.amount, type: "entrada", status: row.status, local: row.local || row.pending })) : []),
-    ...(financials ? expenses.map((row) => ({ id: row.id, date: row.expense_date || "", description: row.description || row.category || "Despesa", amount: row.amount, type: "despesa", status: row.status, local: row.local || row.pending })) : []),
+    ...(financials ? expenses.map((row) => ({ id: row.id, date: row.expense_date || "", description: row.description || row.category || "Despesa", amount: row.amount, type: "despesa", status: row.status, invoice_path: row.invoice_path || null, local: row.local || row.pending })) : []),
     ...uses.map((row) => ({ id: row.id, date: row.used_on || "", description: `Consumo · ${stockItems.find((item) => item.id === row.purchase_id)?.description || "Estoque"}${row.quantity ? ` · ${row.quantity}${stockItems.find((item) => item.id === row.purchase_id)?.fuel ? " L" : " un."}` : ""}`, amount: row.amount, type: "despesa", status: row.status, local: row.local || row.pending })),
   ].sort((a, b) => b.date.localeCompare(a.date));
 
@@ -442,6 +450,51 @@ function VehicleOperations({ asset, assets, financials, entries, sales, expenses
     }
   }
 
+  async function submitVehicleExpense(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const description = String(form.get("description") || "").trim();
+    const amount = Math.round(Number(form.get("amount") || 0) * 100) / 100;
+    const selectedFile = form.get("invoice");
+    const file = selectedFile instanceof File && selectedFile.size > 0 ? selectedFile : null;
+    if (!description || !Number.isFinite(amount) || amount <= 0) {
+      toast.error("Indique a descrição e um valor válido para a saída.");
+      return;
+    }
+    if (file && file.type && !file.type.startsWith("image/") && file.type !== "application/pdf") {
+      toast.error("O comprovativo deve ser uma foto ou um ficheiro PDF.");
+      return;
+    }
+    if (file && typeof navigator !== "undefined" && !navigator.onLine) {
+      toast.error("Para guardar o comprovativo, ligue-se à internet. Sem anexo, pode registar a saída offline.");
+      return;
+    }
+
+    try {
+      const invoicePath = await uploadInvoice(file, asset.sector);
+      const payload = {
+        sector: asset.sector,
+        category: String(form.get("category") || "Outros"),
+        description,
+        amount,
+        expense_date: String(form.get("expense_date") || today),
+        supplier: String(form.get("supplier") || "").trim() || null,
+        status: form.get("status") === "Pago" ? "Pago" : "Pendente",
+        invoice_path: invoicePath,
+        notes: null,
+        payment_method: (form.get("payment_method") === "Banco" ? "Banco" : "Numerário") as "Banco" | "Numerário",
+        asset_id: asset.id,
+      };
+      const result = await sendOrQueue("expense", payload, `Saída ${asset.name}: ${description}`, () => makeExpense({ data: payload }));
+      formElement.reset();
+      toast[result === "queued" ? "info" : "success"](result === "queued" ? "Saída guardada neste aparelho; será sincronizada quando houver internet." : "Saída registada com sucesso.");
+      if (result === "sent") await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível registar a saída.");
+    }
+  }
+
   return (
     <section className="min-w-0 space-y-4 rounded-lg border border-edge bg-panel p-3 shadow-sm md:p-4" aria-label={`Operações de ${asset.name}`}>
       <div className="flex items-center justify-between gap-3 border-b border-edge pb-3">
@@ -468,6 +521,29 @@ function VehicleOperations({ asset, assets, financials, entries, sales, expenses
               </form>
             </ExpandableCard> : null}
 
+            {canRegisterExpenses ? <ExpandableCard title={`Registar saída · ${asset.name}`} summary="Despesa da viatura com comprovativo opcional">
+              <form onSubmit={submitVehicleExpense} className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3">
+                <input name="description" required maxLength={200} placeholder="Descrição da saída" className={`${inputClass} col-span-2 sm:col-span-3`} />
+                <select name="category" defaultValue="Combustível" aria-label="Categoria da saída" className={inputClass}>
+                  <option>Combustível</option><option>Manutenção e Reparação</option><option>Seguro</option><option>Pneus</option><option>Outros</option>
+                </select>
+                <input name="amount" type="number" step="any" min="0.01" required placeholder="Valor (Kz)" aria-label="Valor da saída" className={inputClass} />
+                <select name="status" defaultValue="Pendente" aria-label="Estado da saída" className={inputClass}>
+                  <option value="Pago">Pago</option><option value="Pendente">Pendente</option>
+                </select>
+                <select name="payment_method" defaultValue="Numerário" aria-label="Forma de pagamento da saída" className={inputClass}>
+                  <option value="Numerário">Numerário</option><option value="Banco">Banco</option>
+                </select>
+                <input name="supplier" maxLength={200} placeholder="Fornecedor (opcional)" className={inputClass} />
+                {isAdmin ? <input name="expense_date" type="date" defaultValue={today} max={today} aria-label="Data da saída" className={inputClass} /> : null}
+                <label className="col-span-2 flex min-w-0 flex-col gap-1 text-[11px] font-medium text-muted-foreground sm:col-span-3">
+                  Comprovativo (foto ou PDF)
+                  <input name="invoice" type="file" accept="image/*,application/pdf" aria-label="Anexar comprovativo da saída" className={`${inputClass} file:mr-3 file:rounded file:border-0 file:bg-primary file:px-2 file:py-1 file:text-primary-foreground`} />
+                </label>
+                <Button type="submit" className="col-span-2 sm:col-span-3">Registar saída</Button>
+              </form>
+            </ExpandableCard> : null}
+
             <ExpandableCard title={`Registar consumo · ${asset.name}`} summary="Retira material do estoque partilhado">
               <form onSubmit={submitUsage} className="grid grid-cols-2 gap-2 p-3">
                 <select value={usePurchase} onChange={(event) => { setUsePurchase(event.target.value); setUseQuantity("1"); }} className={`${inputClass} col-span-2`} aria-label="Lote de estoque">
@@ -490,7 +566,10 @@ function VehicleOperations({ asset, assets, financials, entries, sales, expenses
             {history.map((row) => (
               <li key={`${row.type}-${row.id}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
                 <span className="min-w-0 truncate text-muted-foreground">{row.date} · {row.description}{row.status === "Pendente" ? " · Pendente" : ""}{row.local ? " · No aparelho" : ""}</span>
-                {row.status !== "Pendente" ? <span className={`shrink-0 font-display ${row.type === "entrada" ? "text-warning" : "text-destructive"}`}>{row.type === "entrada" ? "+" : "−"}{formatMoney(row.amount)}</span> : null}
+                <span className="flex shrink-0 items-center gap-2">
+                  {row.invoice_path ? <Button type="button" variant="ghost" size="icon" title="Abrir comprovativo" aria-label="Abrir comprovativo da despesa" onClick={() => void openInvoice(row.invoice_path || "")}><FileText className="size-4" /></Button> : null}
+                  {row.status !== "Pendente" ? <span className={`font-display ${row.type === "entrada" ? "text-warning" : "text-destructive"}`}>{row.type === "entrada" ? "+" : "−"}{formatMoney(row.amount)}</span> : null}
+                </span>
               </li>
             ))}
           </ul>

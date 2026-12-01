@@ -1,5 +1,10 @@
 # Roadmap
 
+- [ ] Ajustes recentes para Transporte Escolar e controle de consumo
+  - [ ] Registar e listar entradas gerais do Transporte Escolar, com atualização financeira offline
+  - [ ] Ocultar apenas Cartões, Restaurante e Lavagem; manter equipamentos e setores disponíveis
+  - [ ] Registar despesas de viaturas com estado e comprovativo de foto/PDF
+
 - [ ] Pedido actual
   - [x] Mostrar os veículos em cartões individuais, semelhantes aos cartões dos sectores; testes e build OK
   - [ ] Repor a palavra-passe da conta administrativa (aguarda sessão/autorização administrativa)
