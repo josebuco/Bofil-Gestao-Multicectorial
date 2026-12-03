@@ -392,9 +392,9 @@ function FaturacaoPage() {
                     </span>
                   </Td>
                   <Td className="text-muted-foreground">{e.status}</Td>
-                   <Td className={e.kind === "receita" ? "text-warning" : e.kind === "deposito" ? "text-brand" : "text-destructive"}>
-                    {e.kind === "receita" ? "+" : e.kind === "deposito" ? "⇄ " : "−"}
-                    {formatMoney(e.amount)}
+                  <Td className={e.kind === "receita" ? (e.amount < 0 ? "text-destructive" : "text-warning") : e.kind === "deposito" ? "text-brand" : "text-destructive"}>
+                    {e.kind === "receita" ? (e.amount < 0 ? "−" : "+") : e.kind === "deposito" ? "⇄ " : "−"}
+                    {formatMoney(Math.abs(e.amount))}
                   </Td>
                   <Td>
                     {e.kind === "deposito" && e.id ? (

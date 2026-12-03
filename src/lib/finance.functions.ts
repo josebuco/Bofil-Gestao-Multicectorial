@@ -12,6 +12,20 @@ export const SECTOR_LABELS: Record<string, string> = {
   geral: "Geral / Administração",
 };
 
+export function transferRevenueEffect(amount: number, paymentMethod?: string | null) {
+  const isBank = paymentMethod === "Banco";
+  return {
+    outgoingRevenue: -amount,
+    incomingRevenue: amount,
+    outgoingBank: isBank ? -amount : 0,
+    incomingBank: isBank ? amount : 0,
+  };
+}
+
+export function isLoanTransferKind(kind: string) {
+  return kind === "cedencia" || kind === "devolucao";
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 function dayKey(date: Date | string) {
   const p = angolaParts(date);
@@ -181,27 +195,43 @@ export const getFinance = createServerFn({ method: "GET" })
       });
     }
 
-    // Cedências/devoluções entre setores: sai como saída num setor e entra como entrada no outro.
+    // Cedências/devoluções ajustam as receitas; contribuições mantêm a contabilização actual.
     for (const t of transfers.data || []) {
       const ret = t.kind === "devolucao";
-      add(expense, t.from_sector, t.transfer_date, t.amount || 0);
-      add(revenue, t.to_sector, t.transfer_date, t.amount || 0);
-      if (t.payment_method === "Banco") {
-        bankExp[t.from_sector] = (bankExp[t.from_sector] || 0) + (t.amount || 0);
-        bank[t.to_sector] = (bank[t.to_sector] || 0) + (t.amount || 0);
-      }
       const toL = SECTOR_LABELS[t.to_sector] || t.to_sector;
       const fromL = SECTOR_LABELS[t.from_sector] || t.from_sector;
-      entries.push({
-        sector: t.from_sector, kind: "despesa", date: t.transfer_date,
-        description: ret ? `Devolução para ${toL}` : `Cedência para ${toL}`,
-        amount: t.amount || 0, status: "Pago", category: ret ? "Devolução" : "Cedência", payment: t.payment_method,
-      });
-      entries.push({
-        sector: t.to_sector, kind: "receita", date: t.transfer_date,
-        description: ret ? `Devolução recebida de ${fromL}` : `Cedência recebida de ${fromL}`,
-        amount: t.amount || 0, status: "Recebido", payment: t.payment_method,
-      });
+      if (isLoanTransferKind(t.kind)) {
+        const effect = transferRevenueEffect(t.amount || 0, t.payment_method);
+        add(revenue, t.from_sector, t.transfer_date, effect.outgoingRevenue);
+        add(revenue, t.to_sector, t.transfer_date, effect.incomingRevenue);
+        bank[t.from_sector] = (bank[t.from_sector] || 0) + effect.outgoingBank;
+        bank[t.to_sector] = (bank[t.to_sector] || 0) + effect.incomingBank;
+        entries.push({
+          sector: t.from_sector, kind: "receita", date: t.transfer_date,
+          description: ret ? `Devolução para ${toL}` : `Cedência para ${toL}`,
+          amount: effect.outgoingRevenue, status: "Pago", payment: t.payment_method,
+        });
+        entries.push({
+          sector: t.to_sector, kind: "receita", date: t.transfer_date,
+          description: ret ? `Devolução recebida de ${fromL}` : `Cedência recebida de ${fromL}`,
+          amount: effect.incomingRevenue, status: "Recebido", payment: t.payment_method,
+        });
+      } else {
+        add(expense, t.from_sector, t.transfer_date, t.amount || 0);
+        add(revenue, t.to_sector, t.transfer_date, t.amount || 0);
+        if (t.payment_method === "Banco") {
+          bankExp[t.from_sector] = (bankExp[t.from_sector] || 0) + (t.amount || 0);
+          bank[t.to_sector] = (bank[t.to_sector] || 0) + (t.amount || 0);
+        }
+        entries.push({
+          sector: t.from_sector, kind: "despesa", date: t.transfer_date,
+          description: `Cedência para ${toL}`, amount: t.amount || 0, status: "Pago", category: "Cedência", payment: t.payment_method,
+        });
+        entries.push({
+          sector: t.to_sector, kind: "receita", date: t.transfer_date,
+          description: `Cedência recebida de ${fromL}`, amount: t.amount || 0, status: "Recebido", payment: t.payment_method,
+        });
+      }
     }
 
     const dep: Record<string, number> = Object.fromEntries(slugs.map((s) => [s, 0]));
@@ -287,14 +317,22 @@ async function sectorCashOnHand(
     supabase.from("sector_entries").select("amount, payment_method, asset_id").eq("sector", sector).neq("status", "Pendente"),
     supabase.from("expenses").select("amount, payment_method, asset_id").eq("sector", sector).neq("status", "Pendente"),
     supabase.from("bank_deposits").select("amount").eq("sector", sector),
-    supabase.from("sector_transfers").select("amount, payment_method").eq("from_sector", sector),
-    supabase.from("sector_transfers").select("amount, payment_method").eq("to_sector", sector),
+    supabase.from("sector_transfers").select("amount, payment_method, kind").eq("from_sector", sector),
+    supabase.from("sector_transfers").select("amount, payment_method, kind").eq("to_sector", sector),
   ]);
   const draftIds = sector === "lavagem" ? await draftVehicleIds(supabase) : new Set<string>();
   entries.data = (entries.data || []).filter(notDraft(draftIds));
   // Vehicle expenses count in sector outflows; only vehicle entries are drafts.
-  for (const t of tIn.data || []) if (t.payment_method !== "Banco") entries.data = [...(entries.data || []), { amount: t.amount, payment_method: "Numerário" }];
-  for (const t of tOut.data || []) if (t.payment_method !== "Banco") expenses.data = [...(expenses.data || []), { amount: t.amount, payment_method: "Numerário" }];
+  // Cash credit loans adjust revenue; other transfers keep their existing treatment.
+  for (const t of tIn.data || []) {
+    if (t.payment_method !== "Banco") entries.data = [...(entries.data || []), { amount: transferRevenueEffect(t.amount || 0).incomingRevenue, payment_method: "Numerário" }];
+  }
+  for (const t of tOut.data || []) {
+    if (t.payment_method !== "Banco") {
+      if (isLoanTransferKind(t.kind)) entries.data = [...(entries.data || []), { amount: transferRevenueEffect(t.amount || 0).outgoingRevenue, payment_method: "Numerário" }];
+      else expenses.data = [...(expenses.data || []), { amount: t.amount, payment_method: "Numerário" }];
+    }
+  }
   let rev = 0;
   let bankRev = 0;
   for (const s of sales.data || []) {

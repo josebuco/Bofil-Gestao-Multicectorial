@@ -376,9 +376,9 @@ function VehicleOperations({ asset, assets, financials, entries, sales, expenses
   };
   const sourceEntries = [...entries, ...sales];
   const history = [
-      ...(financials ? sourceEntries.map((row) => ({ id: row.id, date: row.created_at || "", description: "Entrada", amount: row.amount, type: "entrada", status: row.status, local: row.local || row.pending })) : []),
+      ...(financials ? sourceEntries.map((row) => ({ id: row.id, date: row.created_at || "", description: "Entrada", amount: row.amount, type: "entrada", status: row.status, invoice_path: null, local: row.local || row.pending })) : []),
     ...(financials ? expenses.map((row) => ({ id: row.id, date: row.expense_date || "", description: row.description || row.category || "Despesa", amount: row.amount, type: "despesa", status: row.status, invoice_path: row.invoice_path || null, local: row.local || row.pending })) : []),
-    ...uses.map((row) => ({ id: row.id, date: row.used_on || "", description: `Consumo · ${stockItems.find((item) => item.id === row.purchase_id)?.description || "Estoque"}${row.quantity ? ` · ${row.quantity}${stockItems.find((item) => item.id === row.purchase_id)?.fuel ? " L" : " un."}` : ""}`, amount: row.amount, type: "despesa", status: row.status, local: row.local || row.pending })),
+    ...uses.map((row) => ({ id: row.id, date: row.used_on || "", description: `Consumo · ${stockItems.find((item) => item.id === row.purchase_id)?.description || "Estoque"}${row.quantity ? ` · ${row.quantity}${stockItems.find((item) => item.id === row.purchase_id)?.fuel ? " L" : " un."}` : ""}`, amount: row.amount, type: "despesa", status: row.status, invoice_path: null, local: row.local || row.pending })),
   ].sort((a, b) => b.date.localeCompare(a.date));
 
   async function submitPurchase(event: React.FormEvent<HTMLFormElement>) {
